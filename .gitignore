@@ -1,0 +1,13 @@
+# Dados locais e segredos — não versionar exports reais
+.env
+.env.*
+*.seform
+!tests/fixture.seform
+!tests/fixture-stored.seform
+*.procx
+catalogo*.json
+*.zip
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
