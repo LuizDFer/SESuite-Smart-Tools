@@ -1,11 +1,15 @@
-/* Núcleo sem dependências. Compatível com navegador e Node.js para testes. */
 (function (root) {
   "use strict";
-  const TYPES = {"1":"list","2":"checkbox","3":"text","6":"radio","7":"fieldset","10":"label","13":"image","14":"date","15":"time","16":"grid","17":"textarea","23":"button"};
+  const TYPES = {
+    "1": "list", "2": "checkbox", "3": "text", "6": "radio", "7": "fieldset",
+    "10": "label", "13": "image", "14": "date", "15": "time", "16": "grid",
+    "17": "textarea", "23": "button"
+  };
   const clean = v => v == null ? "" : String(v).trim();
   const safe = v => /^[A-Za-z0-9_.-]{1,128}$/.test(v);
   const entries = v => v && typeof v === "object" ? Object.entries(v) : [];
   const unique = list => [...new Set(list)];
+  // Normalização
   function normalizeExport(doc) {
     const f = doc?.form;
     if (!f || !f.itemList || typeof f.itemList !== "object" || !f.formData)
@@ -64,6 +68,7 @@
       warnings.push("Item apenas no export (não incluído): "+(y.id||y.oid));
     return {source:"cruzado",revision:a.revision,entity:a.entity,table:a.table,items:result,warnings};
   }
+  // Catálogo
   function catalog(meta) {
     const index = meta.items;
     const count = new Map();
@@ -91,8 +96,10 @@
     if (!safe(s)) throw new Error("Identificador inválido: "+s);
     return "'"+s+"'";
   };
+  // Regras
   function generate(cat, raw, selected) {
-    const tokens=raw.trim().split(/\s+/), command=tokens.shift()?.toLowerCase();
+    const tokens = raw.trim().split(/\s+/);
+    const command = tokens.shift()?.toLowerCase();
     if (!cat || !Array.isArray(cat.groups)) throw new Error("Capture os metadados primeiro.");
     const field = k => {
       const f=cat.fields.find(x=>x.key===k);
@@ -103,25 +110,36 @@
       if(!cat.groups.some(g=>g.id===k)) throw new Error("Fieldset não confirmado: "+k);
       return k;
     };
-    function groupLines(id, action) {
-      const ops={hide:"Desabilitar,Não requerido,Ocultar",show:"Exibir",disable:"Desabilitar",enable:"Habilitar"};
-      const graphic={hide:"Ocultar",show:"Exibir",disable:"Desabilitar",enable:"Habilitar"};
-      return ["x = ACAOGRUPO("+quote(id)+";'"+ops[action]+"';'')",
-      "x = ACAOITEMGRAFICO("+quote(id)+";'"+graphic[action]+"';'')"];
+    function groupLine(id, action) {
+      const ops = {
+        hide: "Desabilitar,Não requerido,Ocultar,Recarregar",
+        show: "Desabilitar,Não requerido,Exibir,Recarregar",
+        disable: "Desabilitar,Não requerido,Exibir,Recarregar",
+        enable: "Habilitar"
+      };
+      const graphic = {
+        hide: "Ocultar,Desabilitar",
+        show: "Exibir,Desabilitar",
+        disable: "Exibir,Desabilitar",
+        enable: "Habilitar"
+      };
+      const item = `ACAOITEMGRAFICO(${quote(id)};'${graphic[action]}';'')`;
+      const groupAction = `ACAOGRUPO(${quote(id)};'${ops[action]}';'')`;
+      return `x = ${item} E ${groupAction}`;
     }
-    function fieldLines(col,action) {
+    function fieldLine(col, action) {
       quote(col);
-      const args=Array(9).fill("");
-      if(action==="hide"){args[1]=col;args[3]=col;args[5]=col;}
-      if(action==="show")args[4]=col;
-      if(action==="disable")args[1]=col;
-      if(action==="enable")args[0]=col;
-      return ["x = ACAO("+args.map(x=>"'"+x+"'").join(";")+")"];
+      const args = Array(9).fill("");
+      const positions = {hide: [1, 3, 5], show: [4], disable: [1], enable: [0]};
+      for (const position of positions[action]) args[position] = col;
+      return `x = ACAO(${args.map(x => "'" + x + "'").join(";")})`;
     }
-    if(["hide","show","disable","enable"].includes(command)) {
-      const targets=unique(tokens.length?tokens:(selected??cat.groups.map(g=>g.id)));
-      if(!targets.length)throw new Error("Selecione ao menos um fieldset.");
-      return targets.flatMap(t=>t.startsWith("campo:")?fieldLines(field(t.slice(6)).key,command):groupLines(group(t),command)).join("\n");
+    if (["hide", "show", "disable", "enable"].includes(command)) {
+      const targets = unique(tokens.length ? tokens : selected ?? cat.groups.map(g => g.id));
+      if (!targets.length) throw new Error("Selecione ao menos um fieldset.");
+      return targets.map(t => t.startsWith("campo:")
+        ? fieldLine(field(t.slice(6)).key, command)
+        : groupLine(group(t), command)).join("\n");
     }
     if(command==="value") {
       if(tokens.length!==1)throw new Error("Use: value <coluna>");
@@ -136,7 +154,7 @@
       if(fs.some(f=>f.reference||["2","6","1"].includes(f.type)))throw new Error("Checkbox, opções e listas exigem semântica específica; não inferida.");
       const lines=fs.map((f,i)=>"seV"+(i+1)+" = VALORCAMPO("+quote(cat.table)+";"+quote(f.key)+")");
       const condition=fs.map((_,i)=>"(seV"+(i+1)+" <> NULO E seV"+(i+1)+" <> '')").join(" OU ");
-      return [...lines,"SE("+condition+")",...groupLines(id,"show").map(x=>"    "+x),"SENAO","    x = 0","FIM"].join("\n");
+      return [...lines, `SE(${condition})`, `    ${groupLine(id, "show")}`, "SENAO", "    x = 0", "FIM"].join("\n");
     }
     if(command==="load") {
       if(tokens.length)throw new Error("Use: load");
@@ -148,7 +166,7 @@
     }
     throw new Error("Comando não reconhecido.");
   }
-  // O formato documentado no projeto de referência é um ZIP de um único .txt Base64.
+  // Leitura do export
   async function decodeSeform(buffer) {
     const bytes=new Uint8Array(buffer), dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     const limit=32*1024*1024;
