@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "SESuite Smart Tools Auto",
+  "version": "0.2.0",
+  "description": "Expansão automática de fórmulas do SE Suite clássico; autorize o domínio uma vez.",
+  "permissions": ["activeTab", "scripting"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Autorizar somente este domínio do SE Suite"}
+}
