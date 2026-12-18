@@ -1,11 +1,11 @@
-# SESuite Smart Tools — 0.4.0
+# SESuite Smart Tools — 0.5.0
 
 Extensão Manifest V3 para Edge/Chrome. Carregue somente a pasta `extension` como extensão sem pacote.
 
 ## Uso
 
 1. Em ambiente autorizado para homologação, abra uma regra de formulário clássico.
-2. Clique no ícone da extensão e conceda acesso apenas ao domínio pretendido. A captura é manual.
+2. Clique no ícone da extensão uma vez por domínio e conceda acesso apenas ao domínio pretendido. As próximas regras carregam automaticamente; o acesso concedido é reaproveitado ao reiniciar o navegador e ao atualizar a extensão. Se o acesso for revogado, trocar de domínio ou perfil, ou reinstalar a extensão, pode ser preciso concedê-lo novamente.
 3. Digite um comando na linha da fórmula e pressione Tab: `hide`, `show`, `disable`, `enable`, `require`, `value <coluna>`, `filled <fieldset> <coluna>` ou `load`. Os cinco primeiros aceitam IDs de fieldsets e alvos `campo:<coluna>`.
 4. Revise e compile a fórmula antes de salvar.
 
@@ -24,7 +24,7 @@ Extensão Manifest V3 para Edge/Chrome. Carregue somente a pasta `extension` com
 
 Se faltarem colunas/tabela ou associação, não inventa um identificador. Se apenas alguns fieldsets estiverem sem marcador, pede confirmação antes de inserir os blocos restantes. Sem nenhum marcador, preserva o comando e informa a falha. Alvos explícitos `campo:` mantêm o funcionamento por ACAO; `filled` permite escolher marcadores confirmados manualmente. A seleção padrão de fieldsets inclui os filhos. `require` aplica obrigatoriedade ao alvo inteiro: use somente quando desejado. A compilação e o salvamento continuam nativos.
 
-O catálogo fica na memória da sessão do navegador por 20 minutos, por origem e revisão. Trocar de regra não realiza chamadas HTTP. Para atualizar o catálogo, clique no ícone; há intervalo mínimo de 1 minuto entre capturas da mesma revisão. A captura reaproveita um objeto SEFORM completo já carregado e associado à revisão, quando encontrado. Caso contrário, pode fazer um GET de descoberta e um POST de exportação, sem repetição automática, usando a sessão existente. O ícone indica quantos fieldsets, campos e associações estão disponíveis. Na atualização para 0.4.0, clique no ícone para criar o novo catálogo; a estrutura antiga não possui geometria. Não usa token, API pública, servidor externo, envio de regras nem gravação automática. Desative a extensão e reinicie o navegador ao trocar de conta ou revogar a autorização.
+O catálogo fica na memória da sessão do navegador por 20 minutos, por origem e revisão. Ao abrir uma regra, a extensão reaproveita o catálogo válido; se não houver, captura o contexto automaticamente. Consultas simultâneas da mesma revisão compartilham o resultado. Uma captura de rede por origem a cada minuto, incluindo capturas manuais; as demais consultam apenas os metadados locais. A expiração não inicia chamadas por timer e a digitação não gera chamadas HTTP. A captura reaproveita um objeto SEFORM completo já carregado e associado à revisão, quando encontrado. Caso contrário, pode fazer um GET de descoberta e um POST de exportação, sem repetição automática em caso de erro, usando a sessão existente. O ícone permite atualizar manualmente respeitando o intervalo e indica quantos fieldsets, campos e associações estão disponíveis. O cache e o orçamento do SESuite Autocomplete são independentes; se ambas as extensões estiverem autorizadas simultaneamente, podem realizar duas capturas independentes. Não usa token, API pública, servidor externo, envio de regras nem gravação automática. Desative a extensão e reinicie o navegador ao trocar de conta ou revogar a autorização.
 
 `ACAOITEMGRAFICO(...) E ACAOGRUPO(...)` é o formato solicitado; confirme que o compilador da sua versão executa ambas as funções. A extração usa rotas internas do formulário clássico; compatibilidade com o responsivo não está homologada.
 
