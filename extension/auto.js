@@ -10,9 +10,10 @@
     for (let depth = 0; depth < 15; depth++) {
       try {
         const url = new URL(frame.location.href);
-        const revision = url.searchParams.get("oidrevisionform") || "";
-        if (/\/generic\/gn_editor\/1\.0\//i.test(url.pathname) &&
-            url.searchParams.get("classname") === "formeditor" && ID.test(revision)) {
+        const params=Object.fromEntries([...url.searchParams].map(([k,v])=>[k.toLowerCase(),v]));
+        const revision = params.oidrevisionform || frame.document.querySelector?.('input[name="oidrevisionform"]')?.value || "";
+        if (/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname) &&
+            params.classname?.toLowerCase() === "formeditor" && ID.test(revision)) {
           return {revision, origin: url.origin, direct: depth === 0};
         }
         if (frame === frame.parent) break;
@@ -32,7 +33,7 @@
   function target(el) {
     if (!eligible(el)) return false;
     const visible = [...document.querySelectorAll("textarea")].filter(eligible);
-    const named = visible.filter(x => /^(txformula|formula)$/i.test(x.id) || /^(txformula|formula)$/i.test(x.name));
+    const named = visible.filter(x => /^(txformula|formula|preEditor_tx)$/i.test(x.id) || /^(txformula|formula|preEditor_tx)$/i.test(x.name));
     const editors = named.length ? named : visible;
     return editors.length === 1 && el === editors[0];
   }
@@ -109,7 +110,7 @@
     const next = el.value.indexOf("\n", start);
     const right = next < 0 ? el.value.length : next;
     if (start !== right) return;
-    const match = el.value.slice(left, right).match(/^(\s*)((?:hide|show|disable|enable|value|filled|show-filled|load)(?:\s+[^\n]*)?)$/i);
+    const match = el.value.slice(left, right).match(/^(\s*)((?:hide|show|disable|enable|require|value|filled|show-filled|load)(?:\s+[^\n]*)?)$/i);
     if (!match) return;
 
     e.preventDefault();
@@ -126,11 +127,16 @@
     }
 
     try {
-      const code = root.SECore.generate(state.cat, match[2]).split("\n").map(line => match[1] + line).join("\n");
+      const result = root.SECore.plan(state.cat, match[2]);
+      const text = typeof result==="string"?result:result.code;
+      if(result.missing?.length && !window.confirm("Não foi possível identificar campos válidos nos fieldsets: "+result.missing.join(", ")+". Gerar somente os blocos confirmados?"))return;
+      if(result.fallback?.length)console.info("[SESmart] show: campos alternativos usados em",result.fallback.length,"fieldsets.");
+      const code = text.split("\n").map(line => line?match[1] + line:"").join("\n");
       el.setRangeText(code, left, right, "end");
       el.dispatchEvent(new Event("input", {bubbles: true}));
     } catch (error) {
       console.warn("[SESmart]", error.message);
+      if(/^show(?:\s|$)/i.test(match[2]))window.alert?.(error.message);
     }
   }, true);
 

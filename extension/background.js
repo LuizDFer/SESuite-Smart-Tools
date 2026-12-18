@@ -9,7 +9,7 @@ const active = new Set();
 const originPattern = url => "https://" + url.hostname + "/*";
 const registryId = host => "sesmart-" + host.replace(/[^A-Za-z0-9_-]/g, "_") + "-" +
   [...host].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 0).toString(16);
-const cacheKey = (origin, revision) => "catalog:" + origin + "|" + revision;
+const cacheKey = (origin, revision) => "catalog:v4:" + origin + "|" + revision;
 
 // Permissões e ação manual
 chrome.action.onClicked.addListener(tab => {
@@ -73,7 +73,9 @@ async function activate(tab, url) {
     const record = {attempt: Date.now(), expiresAt: Date.now() + CACHE_MS, catalog};
     await chrome.storage.session.set({[key]: record});
     await trimCache();
-    await badge(tab.id, catalog.fields.length ? "OK" : "PAR", "Metadados em memória por 20 minutos.");
+    const associated=catalog.groupFields.filter(f=>f.parents.length).length;
+    await badge(tab.id, catalog.fields.length&&associated ? "OK" : "PAR",
+      catalog.groups.length+" fieldsets, "+catalog.fields.length+" campos, "+associated+" associados. Cache: 20 minutos.");
     await notify(tab.id, revision);
   } finally {
     active.delete(key);
@@ -142,11 +144,16 @@ async function acquire(revision, expectedOrigin) {
 
   const valid = x => typeof x === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(x);
   const names = ["oidentity", "oidentityform"];
-  const keys = ["oid", "idstruct", "nmlabel", "cafeName", "fgtype", "oidattributemodel", "oidreference"];
+  const keys = ["oid", "idstruct", "nmlabel", "cafeName", "fgtype", "oidattributemodel", "oidreference",
+    "oidattmodeltoview","fgrequired","fghidden","vlposx","vlposy","vlwidth","vlheight",
+    "cafeX","cafeY","cafeWidth","cafeHeight","cafeRequired","cafeHidden"];
+  const own = (obj,key)=>Object.getOwnPropertyDescriptor(obj||{},key)?.value;
+  const take = (obj,fields)=>Object.fromEntries(fields.filter(k=>["string","number","boolean"].includes(typeof obj?.[k])).map(k=>[k,typeof obj[k]==="boolean"?obj[k]:String(obj[k]).slice(0,256)]));
+  const project = (obj,fields)=>Object.fromEntries(Object.entries(obj||{}).map(([k,v])=>[k,take(v,fields)]));
   const visited = new Set();
   const queue = [];
   const candidates = new Set();
-  const designers = [];
+  const designers = [],forms = [],seenForms=new Set();
   const add = frame => {
     if (frame && !visited.has(frame) && !queue.includes(frame) && queue.length < 100) queue.push(frame);
   };
@@ -177,14 +184,24 @@ async function acquire(revision, expectedOrigin) {
       addEntity(frame.document.querySelector('input[name="' + name + '"]')?.value);
       addEntity(frame[name]);
     }
+    // A full export-schema object, if already loaded, avoids a server export.
+    const form=own(own(frame,"data"),"form")||own(frame,"form");
+    if(form&&!seenForms.has(form)){
+      seenForms.add(form);
+      const versions=Object.values(form.formData||{}),entity=String(form.oidentity||"");
+      if(versions.length===1&&String(versions[0]?.oid)===revision&&valid(entity)&&form.entityList?.[entity]?.idname&&
+        form.itemList&&form.AttListData&&[form.itemList,form.AttListData,form.referenceList||{}].every(x=>Object.keys(x).length<=10000)){
+        addEntity(entity);
+        forms.push({form:{formData:{[revision]:{oid:revision}},oidentity:entity,entityList:{[entity]:take(form.entityList[entity],["idname"])},
+          itemList:project(form.itemList,keys),AttListData:project(form.AttListData,["oidattrmodel","idname"]),
+          referenceList:project(form.referenceList,["oid","idname"])}});
+      }
+    }
     const list = frame === window && typeof cafeItems !== "undefined" ? cafeItems : frame.cafeItems;
     if (!Array.isArray(list)) return;
 
-    const items = list.filter(x => x?.cafeClass === "cafeItem").map(item =>
-      Object.fromEntries(keys.map(key => [
-        key, ["string", "number"].includes(typeof item[key]) ? String(item[key]) : ""
-      ]))
-    );
+    if(list.length>10000)return;
+    const items = list.filter(x=>x?.cafeClass==="cafeItem").map(item=>take(item,keys));
     if (items.length) designers.push(items);
   }
 
@@ -247,8 +264,9 @@ async function acquire(revision, expectedOrigin) {
   const entity = [...candidates][0] || "";
   const designer = designers.length === 1 ? {revision, entity, items: designers[0]} : null;
   let encoded = "";
+  const form = forms.length===1?forms[0]:null;
 
-  if (entity) {
+  if (entity && !form) {
     try {
       if (revOf(window) !== revision) throw new Error("A revisão aberta mudou.");
       const response = await fetch(new URL("/se/form/efms_export/export_form.php", origin), {
@@ -283,12 +301,12 @@ async function acquire(revision, expectedOrigin) {
     } catch (err) {
       error = err.message;
     }
-  } else {
+  } else if(!entity) {
     error = error || "OID da entidade não encontrado.";
   }
 
   if (designers.length > 1) error += (error ? " " : "") + "Mais de um designer; cafeItems não combinado.";
-  return {entity, designer, encoded, error};
+  return {entity, designer, encoded, form, error};
 }
 
 // Normalização do catálogo
@@ -298,10 +316,10 @@ async function normalize(data, revision) {
   let designer = null;
   const warnings = [data.error].filter(Boolean);
 
-  if (data.encoded) {
+  if (data.encoded||data.form) {
     try {
-      const bytes = Uint8Array.from(atob(data.encoded), c => c.charCodeAt(0));
-      exported = SECore.normalizeExport(await SECore.decodeSeform(bytes.buffer));
+      const doc=data.form||await SECore.decodeSeform(Uint8Array.from(atob(data.encoded), c => c.charCodeAt(0)).buffer);
+      exported = SECore.normalizeExport(doc);
       if (exported.revision !== revision || exported.entity !== data.entity) {
         throw new Error("Export não corresponde ao contexto.");
       }
